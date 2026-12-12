@@ -99,7 +99,8 @@ public final class MatchingUtils {
     public static String normalizeTerm(String raw) {
         if (raw == null) return "";
         String normalized = raw.toLowerCase(Locale.ROOT).trim();
-        normalized = normalized.replaceAll("[^\\p{Alnum}]+", " ").trim();
+        // Keep meaningful symbols in skill names such as C++, C# and F#.
+        normalized = normalized.replaceAll("[^\\p{L}\\p{N}+#]+", " ").trim();
         return normalized.replaceAll("\\s+", " ");
     }
 

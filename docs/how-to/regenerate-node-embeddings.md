@@ -20,6 +20,17 @@ Embedding maintenance helps keep derived data aligned with source updates and mo
 - Source IP allowed by `MAINTENANCE_ALLOWED_CIDRS` (if configured)
 - Access to maintenance CLI executable (`pmc`)
 
+## Eligibility and visibility
+
+Both incremental and full jobs respect `embedding_processing` revocations. Linked profiles
+require an active grant. Unlinked imports without a consent record for this scope remain
+eligible. The worker checks eligibility before sending a batch to the model and again
+before saving it. It discards results for nodes updated during inference.
+
+An explicit `searchable=false` survives regeneration. When a profile edit clears the vector
+because consent was withdrawn, a new grant followed by regeneration can restore its prior
+visibility. Profiles already hidden before migration V4 stay hidden until explicitly enabled.
+
 ## Procedure
 
 1. Decide scope:
@@ -37,7 +48,7 @@ Embedding maintenance helps keep derived data aligned with source updates and mo
    - default mode waits and polls until completion
    - asynchronous fire-and-return: `./pmc regenerate-embeddings --node-type USER --no-wait`
    - manual status polling: `./pmc regenerate-embeddings-status --job-id <uuid>`
-5. Use this after user ingest pipelines to backfill only missing user embeddings:
+5. User ingest clears an existing vector when the indexed text changes. To refresh new and changed profiles:
    - run users ingest (`ingest-users`)
    - then run `regenerate-embeddings --node-type USER --only-missing`
 

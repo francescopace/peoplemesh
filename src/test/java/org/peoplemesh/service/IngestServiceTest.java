@@ -19,19 +19,24 @@ import org.peoplemesh.domain.model.MeshNode;
 import org.peoplemesh.repository.NodeRepository;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -62,15 +67,31 @@ class IngestServiceTest {
     }
 
     @Test
+    void nullEntriesAreRejectedBeforeAnyBatchWrites() {
+        NodesIngestRequestDto nodes = new NodesIngestRequestDto();
+        nodes.nodes = Arrays.asList(job("job-1"), null);
+        UsersIngestRequestDto users = new UsersIngestRequestDto();
+        users.users = Arrays.asList(user("user-1", null), null);
+
+        assertThrows(ValidationBusinessException.class, () -> service.ingestNodes(nodes));
+        assertThrows(ValidationBusinessException.class, () -> service.ingestUsers(users));
+        verifyNoInteractions(jobService, nodeRepository, embeddingService);
+    }
+
+    @Test
     void ingestNodes_validRequest_returnsUpsertCounters() {
         NodesIngestRequestDto request = new NodesIngestRequestDto();
-        request.nodes = List.of(job("ext-1"));
+        NodeIngestEntryDto job = job("ext-1");
+        job.searchable = false;
+        request.nodes = List.of(job);
 
         when(jobService.upsertFromIngest(eq("workday"), eq("ext-1"), any())).thenReturn(mockPosting());
 
         IngestResultDto result = service.ingestNodes(request);
         assertEquals(1, result.upserted());
         assertEquals(0, result.failed());
+        verify(jobService).upsertFromIngest(eq("workday"), eq("ext-1"),
+                argThat(payload -> Boolean.FALSE.equals(payload.searchable())));
     }
 
     @Test
@@ -116,6 +137,39 @@ class IngestServiceTest {
                         "platform".equals(node.structuredData.get("team")) &&
                         node.embedding != null &&
                         node.embedding.length == 2));
+    }
+
+    @Test
+    void ingestNodes_failedEmbeddingLeavesDatabaseUntouched() {
+        NodesIngestRequestDto request = new NodesIngestRequestDto();
+        NodeIngestEntryDto entry = job("project-1");
+        entry.nodeType = "PROJECT";
+        request.nodes = List.of(entry);
+        when(embeddingService.generateEmbedding(any())).thenThrow(new IllegalStateException("Model unavailable"));
+
+        assertEquals(1, service.ingestNodes(request).failed());
+        verifyNoInteractions(nodeRepository);
+    }
+
+    @Test
+    void ingestNodes_updatePreservesHiddenProjectWhenVisibilityOmitted() {
+        NodesIngestRequestDto request = new NodesIngestRequestDto();
+        NodeIngestEntryDto entry = job("project-2");
+        entry.nodeType = "PROJECT";
+        request.nodes = List.of(entry);
+        MeshNode existing = new MeshNode();
+        existing.nodeType = NodeType.PROJECT;
+        existing.searchable = false;
+        when(nodeRepository.findByTypeAndSourceAndExternalId(NodeType.PROJECT, "workday", entry.externalId))
+                .thenReturn(Optional.of(existing));
+        float[] vector = {0.1f, 0.2f};
+        when(embeddingService.generateEmbedding(any())).thenReturn(vector);
+
+        assertEquals(1, service.ingestNodes(request).upserted());
+        verify(nodeRepository).persist(existing);
+        assertEquals(entry.title, existing.title);
+        assertSame(vector, existing.embedding);
+        assertFalse(existing.searchable);
     }
 
     @Test
@@ -200,6 +254,35 @@ class IngestServiceTest {
                 node.id.equals(existingId) &&
                         !node.searchable &&
                         node.structuredData == null));
+    }
+
+    @Test
+    void ingestUsers_preservesVectorForUnindexedChangesAndInvalidatesItWhenSkillsChange() {
+        UserIngestEntryDto entry = user("u-3", null);
+        UsersIngestRequestDto request = new UsersIngestRequestDto();
+        request.users = List.of(entry);
+        MeshNode existing = new MeshNode();
+        existing.id = UUID.randomUUID();
+        existing.nodeType = NodeType.USER;
+        existing.searchable = false;
+        existing.title = "Old name";
+        existing.description = entry.description;
+        existing.tags = entry.tags;
+        existing.country = entry.country;
+        float[] vector = {0.3f, 0.4f};
+        existing.embedding = vector;
+        when(nodeRepository.findUserByExternalId(entry.externalId)).thenReturn(Optional.of(existing));
+
+        assertEquals(1, service.ingestUsers(request).upserted());
+        assertEquals(entry.title, existing.title);
+        assertFalse(existing.searchable);
+        assertSame(vector, existing.embedding);
+
+        entry.tags = List.of("frontend");
+        assertEquals(1, service.ingestUsers(request).upserted());
+        assertNull(existing.embedding);
+        assertFalse(existing.searchable);
+        verifyNoInteractions(embeddingService);
     }
 
     @Test

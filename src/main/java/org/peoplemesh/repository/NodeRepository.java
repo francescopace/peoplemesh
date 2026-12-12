@@ -85,20 +85,35 @@ public class NodeRepository {
                 .findFirst();
     }
 
+    @SuppressWarnings("unchecked")
     public List<UUID> findNodeIds(NodeType nodeType, boolean onlyMissing) {
-        StringBuilder q = new StringBuilder("select n.id from MeshNode n where 1=1 ");
+        StringBuilder q = new StringBuilder("SELECT n.id FROM mesh.mesh_node n WHERE ")
+                .append(CandidateConsentSql.EMBEDDING_ALLOWED);
         if (nodeType != null) {
-            q.append("and n.nodeType = :nodeType ");
+            q.append(" AND n.node_type = :nodeType");
         }
         if (onlyMissing) {
-            q.append("and n.embedding is null ");
+            q.append(" AND n.embedding IS NULL");
         }
-        var query = em.createQuery(q.toString(), UUID.class)
+        var query = em.createNativeQuery(q.toString(), UUID.class)
                 .setMaxResults(DEFAULT_EMBEDDING_JOB_LIMIT);
         if (nodeType != null) {
-            query.setParameter("nodeType", nodeType);
+            query.setParameter("nodeType", nodeType.name());
         }
         return query.getResultList();
+    }
+
+    // Eligibility can change while a job is queued or the model is working.
+    @SuppressWarnings("unchecked")
+    public List<MeshNode> findEmbeddingBatch(List<UUID> nodeIds, boolean onlyMissing, boolean forUpdate) {
+        if (nodeIds.isEmpty()) return List.of();
+        String sql = "SELECT n.* FROM mesh.mesh_node n WHERE n.id IN (:nodeIds) AND "
+                + CandidateConsentSql.EMBEDDING_ALLOWED
+                + (onlyMissing ? " AND n.embedding IS NULL" : "")
+                + (forUpdate ? " ORDER BY n.id FOR UPDATE OF n" : "");
+        return em.createNativeQuery(sql, MeshNode.class)
+                .setParameter("nodeIds", nodeIds)
+                .getResultList();
     }
 
     public List<MeshNode> findByIds(List<UUID> nodeIds) {

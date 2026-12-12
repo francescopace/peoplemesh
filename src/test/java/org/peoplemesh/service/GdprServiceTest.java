@@ -73,6 +73,7 @@ class GdprServiceTest {
         MeshNode node = new MeshNode();
         node.updatedAt = Instant.now();
         node.searchable = true;
+        node.embedding = new float[]{1f};
         when(nodeRepository.findPublishedUserNode(userId)).thenReturn(Optional.of(node));
 
         MeshNodeConsent consent = new MeshNodeConsent();
@@ -87,6 +88,12 @@ class GdprServiceTest {
         assertTrue(dashboard.searchable());
         assertEquals(1, dashboard.activeConsents());
         assertEquals(List.of("professional_matching"), dashboard.consentScopes());
+
+        node.embedding = null;
+        assertFalse(gdprService.getPrivacyDashboard(userId).searchable());
+        node.embedding = new float[]{1f};
+        when(meshNodeConsentRepository.findActiveByNodeId(userId)).thenReturn(List.of());
+        assertFalse(gdprService.getPrivacyDashboard(userId).searchable());
     }
 
     @Test
@@ -100,6 +107,13 @@ class GdprServiceTest {
 
         assertEquals(2, dashboard.activeConsents());
         assertEquals(2, dashboard.consentScopes().size());
+    }
+
+    @Test
+    void enforceRetention_rejectsNonPositiveWindowsBeforeSelectingUsers() {
+        assertThrows(IllegalArgumentException.class, () -> gdprService.enforceRetention(0));
+        assertThrows(IllegalArgumentException.class, () -> gdprService.enforceRetention(-1));
+        verifyNoInteractions(gdprRepository);
     }
 
     @Test

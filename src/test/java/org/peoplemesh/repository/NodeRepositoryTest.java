@@ -66,9 +66,8 @@ class NodeRepositoryTest {
 
     @Test
     void findNodeIds_appliesFilters() {
-        @SuppressWarnings("unchecked")
-        TypedQuery<UUID> query = mock(TypedQuery.class);
-        when(em.createQuery(anyString(), eq(UUID.class))).thenReturn(query);
+        Query query = mock(Query.class);
+        when(em.createNativeQuery(anyString(), eq(UUID.class))).thenReturn(query);
         when(query.setMaxResults(anyInt())).thenReturn(query);
         when(query.setParameter(anyString(), any())).thenReturn(query);
         when(query.getResultList()).thenReturn(List.of(UUID.randomUUID()));
@@ -76,7 +75,7 @@ class NodeRepositoryTest {
         List<UUID> ids = repository.findNodeIds(NodeType.JOB, true);
 
         assertEquals(1, ids.size());
-        verify(query).setParameter("nodeType", NodeType.JOB);
+        verify(query).setParameter("nodeType", "JOB");
     }
 
     @Test

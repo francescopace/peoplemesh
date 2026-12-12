@@ -369,6 +369,110 @@ describe("search view skill highlighting", () => {
     expect(peopleTab).toBeTruthy();
     expect(allTab.classList.contains("active")).toBe(true);
     expect(peopleTab.classList.contains("active")).toBe(false);
+    expect(apiMock.post).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows all eleven jobs in order when the prompt page mixes three jobs with seven people", async () => {
+    const jobs = Array.from({ length: 11 }, (_, i) => ({
+      id: "job-" + i, title: "Job " + (i + 1), resultType: "node", nodeType: "JOB", score: 0.8,
+    }));
+    const people = Array.from({ length: 7 }, (_, i) => ({
+      id: "person-" + i, resultType: "profile", displayName: "User " + i, score: 0.7,
+    }));
+    apiMock.post.mockImplementation(async (path) => {
+      const url = new URL(path, "https://example.test");
+      if (url.pathname.endsWith("/prompt")) {
+        return {
+          parsedQuery: { result_scope: "jobs", embedding_text: "Engineering jobs" },
+          results: [...jobs.slice(0, 3), ...people],
+        };
+      }
+      const offset = Number(url.searchParams.get("offset"));
+      return jobs.slice(offset, offset + 10);
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    await renderSearch(container);
+    container.querySelector(".search-input").value = "Engineering jobs";
+    container.querySelector("form").requestSubmit();
+    await flushPromises();
+    container.querySelector(".search-load-more button").click();
+    await flushPromises();
+
+    const titles = Array.from(container.querySelectorAll(".discover-card .dc-name"), n => n.textContent);
+    expect(titles).toEqual(jobs.map(j => j.title));
+    expect(container.querySelector(".search-load-more")).toBeNull();
+  });
+
+  it("finds jobs beyond an all-people prompt page and keeps manual filters", async () => {
+    const parsedQuery = { result_scope: "jobs", embedding_text: "Engineering jobs" };
+    const job = { id: "job", nodeType: "JOB", title: "Engineer", country: "IT", score: 0.8 };
+    const person = { id: "person", nodeType: "PEOPLE", title: "Alice", country: "IT", score: 0.9 };
+    apiMock.post
+      .mockResolvedValueOnce({
+        parsedQuery,
+        results: Array.from({ length: 10 }, (_, i) => ({ id: i, resultType: "profile" })),
+      })
+      .mockResolvedValueOnce([job])
+      .mockResolvedValueOnce([job])
+      .mockResolvedValueOnce([person, job]);
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    await renderSearch(container);
+    container.querySelector(".search-input").value = "Engineering jobs";
+    container.querySelector("form").requestSubmit();
+    await flushPromises();
+
+    expect(container.querySelector(".explore-type-tab.active").dataset.type).toBe("JOB");
+    expect(container.querySelector(".dc-name").textContent).toBe("Engineer");
+    expect(container.querySelector(".search-load-more")).toBeNull();
+
+    const country = container.querySelector(".search-country-select");
+    country.value = "IT";
+    country.dispatchEvent(new Event("change"));
+    await flushPromises();
+    container.querySelector('.explore-type-tab[data-type=""]').click();
+    await flushPromises();
+
+    expect(country.value).toBe("IT");
+    expect(container.querySelector(".explore-type-tab.active").dataset.type).toBe("");
+    expect(container.querySelectorAll(".discover-card")).toHaveLength(2);
+    expect(apiMock.post.mock.calls).toEqual([
+      ["/api/v1/matches/prompt?limit=10", { query: "Engineering jobs" }],
+      ["/api/v1/matches?type=JOB&limit=10&offset=0", parsedQuery],
+      ["/api/v1/matches?type=JOB&country=IT&limit=10&offset=0", parsedQuery],
+      ["/api/v1/matches?country=IT&limit=10&offset=0", parsedQuery],
+    ]);
+  });
+
+  it("discards a late filtered page when a new prompt has replaced it", async () => {
+    let resolveJobs;
+    apiMock.post
+      .mockResolvedValueOnce({ parsedQuery: { result_scope: "jobs" }, results: [] })
+      .mockImplementationOnce(() => new Promise(resolve => { resolveJobs = resolve; }))
+      .mockResolvedValueOnce({
+        parsedQuery: { result_scope: "all" },
+        results: [{ id: "person", resultType: "profile", displayName: "Alice", score: 0.9 }],
+      });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    await renderSearch(container);
+    const input = container.querySelector(".search-input");
+    const form = container.querySelector("form");
+    input.value = "Jobs";
+    form.requestSubmit();
+    await flushPromises();
+    input.value = "Everything";
+    form.requestSubmit();
+    await flushPromises();
+    resolveJobs([{ id: "job", nodeType: "JOB", title: "Old job", score: 0.8 }]);
+    await flushPromises();
+
+    expect(container.querySelector(".explore-type-tab.active").dataset.type).toBe("");
+    expect(container.querySelector(".dc-name").textContent).toBe("Alice");
   });
 
   it("load more after prompt parse uses /matches endpoint", async () => {

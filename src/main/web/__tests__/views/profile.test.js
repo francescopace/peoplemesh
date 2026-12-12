@@ -250,6 +250,26 @@ describe("profile view identity/import constraints", () => {
     expect(payload.professional.skills_technical).toEqual([]);
   });
 
+  it("uses the language returned by the server and can remove the last language", async () => {
+    apiMock.patch
+      .mockResolvedValueOnce(sampleProfile({ professional: { languages_spoken: ["Italian"] } }))
+      .mockResolvedValueOnce(sampleProfile({ professional: { languages_spoken: null } }));
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    await renderProfile(container);
+    const input = container.querySelector('[placeholder="Add a language"]');
+    input.value = "it";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flushPromises();
+    const remove = container.querySelector('[aria-label="Remove Italian"]');
+    expect(remove).not.toBeNull();
+    remove.click();
+    await flushPromises();
+    expect(apiMock.patch.mock.calls[1][1]).toEqual({ professional: { languages_spoken: [] } });
+    expect(container.querySelector('[aria-label="Remove Italian"]')).toBeNull();
+  });
+
   it("adds a technical skill directly from tags in view mode", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);

@@ -489,7 +489,7 @@ public class ProfileService {
             List<String> normalizedLanguages = normalizeLanguages(p.languagesSpoken());
             if (normalizedLanguages != null) {
                 sd.put("languages_spoken", normalizedLanguages);
-            } else if (replaceNulls && p.languagesSpoken() == null) {
+            } else if (replaceNulls || p.languagesSpoken() != null) {
                 removeStructuredField(sd, provenance, "languages_spoken", "professional.languages_spoken");
             }
 
@@ -722,13 +722,10 @@ public class ProfileService {
 
     private void applyEmbeddingIfConsented(MeshNode node, UUID userId) {
         if (consentService.hasActiveConsent(userId, "embedding_processing")) {
-            float[] newEmbedding = embeddingService.generateEmbedding(nodeToEmbeddingText(node));
-            node.embedding = newEmbedding;
-            node.searchable = newEmbedding != null;
+            node.applyEmbedding(embeddingService.generateEmbedding(nodeToEmbeddingText(node)));
         } else {
             LOG.warnf("Embedding skipped: userId=%s consent=embedding_processing not granted", userId);
-            node.embedding = null;
-            node.searchable = false;
+            node.applyEmbedding(null);
         }
     }
 

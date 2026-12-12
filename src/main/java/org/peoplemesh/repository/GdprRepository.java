@@ -32,6 +32,7 @@ public class GdprRepository {
         return em.createNativeQuery(
                         "SELECT mn.id FROM mesh.mesh_node mn " +
                                 "WHERE mn.node_type = 'USER' " +
+                                "AND mn.created_at < :threshold " +
                                 "AND NOT EXISTS (SELECT 1 FROM identity.user_identity ui " +
                                 "WHERE ui.node_id = mn.id AND ui.last_active_at >= :threshold)",
                         UUID.class)

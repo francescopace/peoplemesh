@@ -66,6 +66,10 @@ public class MeshNodeSearchRepository {
             double cosineSim
     ) {}
 
+    static final String FROM_MATCHING_CANDIDATES =
+            "FROM mesh.mesh_node n WHERE n.searchable = true AND n.embedding IS NOT NULL AND "
+                    + CandidateConsentSql.MATCHING_ALLOWED;
+
     private static final String USER_MATCH_CANDIDATE_SQL =
             "SELECT n.id AS node_id, n.id AS user_id, n.structured_data->>'seniority' AS seniority, n.tags AS skills_technical, "
                     + "(SELECT COALESCE(array_agg(x), ARRAY[]::text[]) FROM jsonb_array_elements_text(COALESCE(n.structured_data->'skills_soft', '[]'::jsonb)) AS t(x)) AS skills_soft, "
@@ -82,9 +86,8 @@ public class MeshNodeSearchRepository {
                     + "n.structured_data->>'slack_handle' AS slack_handle, n.structured_data->>'email' AS email, "
                     + "n.structured_data->>'telegram_handle' AS telegram_handle, n.structured_data->>'mobile_phone' AS mobile_phone, "
                     + "n.structured_data->>'linkedin_url' AS linkedin_url "
-                    + "FROM mesh.mesh_node n "
-                    + "WHERE n.node_type = 'USER' "
-                    + "AND n.searchable = true AND n.embedding IS NOT NULL ";
+                    + FROM_MATCHING_CANDIDATES
+                    + "AND n.node_type = 'USER' ";
 
     @Inject
     EntityManager em;
@@ -161,8 +164,7 @@ public class MeshNodeSearchRepository {
         String sql = "SELECT n.id AS node_id, n.node_type AS node_type, n.title AS title, n.description AS description, n.tags AS tags, "
                 + "n.country AS country, n.updated_at AS updated_at, "
                 + "(1 - (n.embedding <=> cast(:vec as vector))) AS cosine_sim "
-                + "FROM mesh.mesh_node n "
-                + "WHERE n.embedding IS NOT NULL "
+                + FROM_MATCHING_CANDIDATES
                 + "AND n.id != :userId "
                 + typeSql
                 + "ORDER BY n.embedding <=> cast(:vec as vector) "
@@ -215,8 +217,7 @@ public class MeshNodeSearchRepository {
         sql.append("SELECT n.id AS node_id, n.node_type AS node_type, n.title AS title, n.description AS description, n.tags AS tags, n.country AS country, ");
         sql.append("n.updated_at AS updated_at, CASE WHEN n.node_type = 'USER' THEN n.structured_data ELSE NULL END AS structured_data, ");
         sql.append("(1 - (n.embedding <=> cast(:vec as vector))) AS cosine_sim ");
-        sql.append("FROM mesh.mesh_node n ");
-        sql.append("WHERE n.embedding IS NOT NULL ");
+        sql.append(FROM_MATCHING_CANDIDATES);
         sql.append("AND n.id != :userId ");
 
         Map<String, Object> params = new HashMap<>();

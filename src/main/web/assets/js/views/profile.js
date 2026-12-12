@@ -236,12 +236,7 @@ function applyPartialToProfile(p, partial) {
 
 async function persistProfileField(p, partial, successMessage = "Saved") {
   try {
-    const patch = toMergePatchPayload(partial);
-    const updated = await patchMyProfile(patch);
-    if (updated && typeof updated === "object" && Object.keys(updated).length > 0) {
-      Object.assign(p, updated);
-    }
-    applyPartialToProfile(p, patch);
+    await persistProfilePatch(p, partial);
     toast(successMessage, "success");
     return true;
   } catch (err) {
@@ -250,14 +245,14 @@ async function persistProfileField(p, partial, successMessage = "Saved") {
   }
 }
 
-async function persistTagMutation(p, partial) {
+async function persistProfilePatch(p, partial) {
   const patch = toMergePatchPayload(partial);
   const updated = await patchMyProfile(patch);
   if (updated && typeof updated === "object" && Object.keys(updated).length > 0) {
     Object.assign(p, updated);
+  } else {
+    applyPartialToProfile(p, patch);
   }
-  applyPartialToProfile(p, patch);
-  return updated;
 }
 
 /* === Profile view (2-column layout matching mockup) === */
@@ -1087,7 +1082,7 @@ function chipTagListField({
   const persistTagChange = async (nextItems, successMessage, clearInput) => {
     setBusy(true);
     try {
-      await persistTagMutation(p, partialBuilder(normalizeTagList(nextItems)));
+      await persistProfilePatch(p, partialBuilder(normalizeTagList(nextItems)));
       currentItems = normalizeTagList(getItems() || []);
       if (clearInput) addInput.value = "";
       renderTags();

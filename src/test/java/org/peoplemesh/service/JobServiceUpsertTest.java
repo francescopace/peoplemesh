@@ -125,6 +125,24 @@ class JobServiceUpsertTest {
         verify(service.auditService).log(any(UUID.class), eq("JOB_INGEST_UPDATED"), eq("jobs_ingest"));
     }
 
+    @Test
+    void upsertFromIngest_omittedVisibilityPreservesAnExplicitlyHiddenJob() {
+        TestableJobService service = new TestableJobService();
+        service.auditService = mock(AuditService.class);
+        MeshNode existing = new MeshNode();
+        existing.id = UUID.randomUUID();
+        existing.nodeType = NodeType.JOB;
+        service.existing = Optional.of(existing);
+
+        service.upsertFromIngest("workday", "ext-hidden", new JobService.IngestJobPayload(
+                "Role", "Desc", null, List.of("SQL"), "HYBRID", null, "NL", "open", null, false));
+        assertFalse(existing.searchable);
+        service.upsertFromIngest("workday", "ext-hidden", new JobService.IngestJobPayload(
+                "Updated", "Desc", null, List.of("SQL"), "HYBRID", null, "NL", "open", null));
+        assertEquals("Updated", existing.title);
+        assertFalse(existing.searchable);
+    }
+
     private static final class TestableJobService extends JobService {
         Optional<MeshNode> existing = Optional.empty();
         boolean persistCalled;

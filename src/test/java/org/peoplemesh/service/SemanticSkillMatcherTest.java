@@ -66,6 +66,14 @@ class SemanticSkillMatcherTest {
     }
 
     @Test
+    void exactMatchDistinguishesProgrammingLanguageSuffixes() {
+        assertTrue(semanticSkillMatcher.matchSkillsWithResolvedOptions(
+                List.of("C++"), List.of("C#", "C"), Map.of()).isEmpty());
+        assertEquals(1, semanticSkillMatcher.matchSkillsWithResolvedOptions(
+                List.of("C++"), List.of("c++"), Map.of()).size());
+    }
+
+    @Test
     void matchSkills_exactMatch_doesNotCallSemanticLookup() {
         List<SemanticSkillMatcher.SemanticMatch> matches = semanticSkillMatcher.matchSkills(
                 List.of("Java"),

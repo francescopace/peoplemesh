@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -24,7 +23,7 @@ public final class SearchMatchingUtils {
             if (value == null || value.isBlank()) {
                 continue;
             }
-            String key = normalizeTerm(value);
+            String key = MatchingUtils.normalizeTerm(value);
             if (seen.add(key)) {
                 deduplicated.add(value.trim());
             }
@@ -43,11 +42,5 @@ public final class SearchMatchingUtils {
         }
         int toIndex = Math.min(all.size(), safeOffset + safeLimit);
         return all.subList(safeOffset, toIndex);
-    }
-
-    private static String normalizeTerm(String raw) {
-        String normalized = raw.toLowerCase(Locale.ROOT).trim();
-        normalized = normalized.replaceAll("[^\\p{Alnum}]+", " ").trim();
-        return normalized.replaceAll("\\s+", " ");
     }
 }

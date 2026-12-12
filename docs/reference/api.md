@@ -109,6 +109,11 @@ Default consent scopes exposed by `GET /api/v1/me/consents`:
 - `professional_matching`
 - `embedding_processing`
 
+Revoking `professional_matching` excludes the profile from other users' search results,
+matches and clustering, and prevents the user from requesting matches. Revoking
+`embedding_processing` prevents both profile saves and maintenance jobs from generating
+new profile vectors. Each scope can be granted again independently.
+
 ### Notifications
 
 | Method | Path | Description |
@@ -260,6 +265,12 @@ The maintenance key header is validated at API boundary (`max 256` chars).
 | GET | `/api/v1/maintenance/regenerate-embeddings/{jobId}` | `{jobId}` is a UUID | Poll embedding regeneration job status |
 | GET | `/api/v1/maintenance/nodes` | `?type`, `?searchable` (default true), `?page` (default 0), `?size` (default 100, max 500). Returns minimal candidate payload (`id`, `nodeType`, `title`, `description`, `tags`, `country`, `structuredData`) | List candidate nodes for operational/evaluation tooling |
 | POST | `/api/v1/maintenance/tuning/matches/{userId}` | Header: `X-Maintenance-Key`. Body: `MaintenanceTuningMatchesRequest` (`search_query`, optional `search_options`, optional `type`/`country`/`limit`/`offset`). `{userId}` is a UUID | Run My Mesh matching for a specific user with optional tuning overrides (`search_options`) |
+
+After request validation, ingest commits each item independently. A failed item leaves
+the previous record unchanged. Check `upserted`, `failed` and `errors` in the response even
+when the HTTP status is 200. Omitting `searchable` on update preserves the existing choice.
+An unlinked imported user without a consent history for a given scope is eligible for
+that purpose. Once an identity is linked, eligibility requires an active grant.
 
 Validation/configuration failures in maintenance endpoints now follow the shared validation mapping strategy and return standard `400 Bad Request` problem details.
 

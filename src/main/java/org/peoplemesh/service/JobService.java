@@ -31,12 +31,7 @@ public class JobService {
     @Inject
     NodeRepository nodeRepository;
 
-    /**
-     * Upsert a job from an generic feed. If a JOB node with the given externalId
-     * already exists for the owner, it is updated; otherwise a new one is created.
-     * Jobs are published immediately.
-     */
-    @Transactional
+    @Transactional(Transactional.TxType.REQUIRES_NEW)
     public JobPostingDto upsertFromIngest(String source, String externalId, IngestJobPayload payload) {
         LOG.infof("action=upsertJob source=%s externalId=%s", source, externalId);
         MeshNode node = loadBySourceAndExternalId(source, externalId).orElseGet(() -> {
@@ -50,6 +45,9 @@ public class JobService {
         node.title = payload.title() != null ? payload.title().trim() : null;
         node.description = payload.description() != null ? payload.description().trim() : null;
         node.country = payload.country();
+        if (payload.searchable() != null) {
+            node.applySearchPreference(payload.searchable());
+        }
 
         Map<String, Object> sd = new LinkedHashMap<>();
         if (node.structuredData != null) {
@@ -125,6 +123,14 @@ public class JobService {
             String employmentType,
             String country,
             String status,
-            String externalUrl
-    ) {}
+            String externalUrl,
+            Boolean searchable
+    ) {
+        public IngestJobPayload(String title, String description, String requirementsText,
+                                List<String> skillsRequired, String workMode, String employmentType,
+                                String country, String status, String externalUrl) {
+            this(title, description, requirementsText, skillsRequired, workMode, employmentType,
+                    country, status, externalUrl, null);
+        }
+    }
 }

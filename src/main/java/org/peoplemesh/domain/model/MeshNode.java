@@ -47,11 +47,29 @@ public class MeshNode extends PanacheEntityBase {
 
     public boolean searchable = true;
 
+    @Column(name = "restore_searchable_on_embedding", nullable = false)
+    private boolean restoreSearchableOnEmbedding;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     public Instant createdAt;
 
     @Column(name = "updated_at", nullable = false)
     public Instant updatedAt;
+
+    public void applySearchPreference(boolean enabled) {
+        searchable = enabled;
+        restoreSearchableOnEmbedding = false;
+    }
+
+    public void applyEmbedding(float[] vector) {
+        embedding = vector;
+        if (nodeType == NodeType.USER) {
+            // Only resume profiles hidden by a missing vector, never an explicit opt-out.
+            boolean visibleWhenReady = searchable || restoreSearchableOnEmbedding;
+            searchable = visibleWhenReady && vector != null;
+            restoreSearchableOnEmbedding = visibleWhenReady && vector == null;
+        }
+    }
 
     @PrePersist
     void onCreate() {

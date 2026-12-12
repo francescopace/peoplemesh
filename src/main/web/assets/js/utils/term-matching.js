@@ -22,7 +22,7 @@ export function normalizeTerm(value) {
   return value
     .toLowerCase()
     .trim()
-    .replaceAll(/[^\p{L}\p{N}]+/gu, " ")
+    .replaceAll(/[^\p{L}\p{N}+#]+/gu, " ")
     .trim()
     .replaceAll(/\s+/g, " ");
 }

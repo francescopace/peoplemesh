@@ -89,8 +89,9 @@ function mapSingleMatch(item, highlight) {
       email: item.person?.email || null,
       telegramHandle: item.person?.telegramHandle || null,
       mobilePhone: item.person?.mobilePhone || null,
+      linkedinUrl: item.person?.linkedinUrl || null,
       breakdown,
-      skill_levels: {},
+      skill_levels: item.person?.skillLevels || {},
     };
   }
   return {

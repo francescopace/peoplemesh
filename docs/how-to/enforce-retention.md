@@ -23,6 +23,11 @@ Retention enforcement supports GDPR storage limitation and accountability practi
 
 ## Procedure
 
+The retention window is measured in calendar months in UTC and must be at least one month.
+A profile is eligible only when its creation date precedes the cutoff and none of its linked
+identities has activity at or after the cutoff. For an imported profile with no recorded
+activity, the window starts at creation.
+
 1. Confirm retention policy window and target scope before execution.
 2. Run retention enforcement via CLI:
    - `./pmc enforce-retention --base-url http://localhost:8080`

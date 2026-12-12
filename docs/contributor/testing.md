@@ -5,13 +5,13 @@ PeopleMesh uses backend and frontend test suites with coverage enforcement.
 ## Backend tests
 
 ```bash
-make test-backend        # unit tests only (Surefire) — no containers
+make test-backend        # Surefire, including the Quarkus embedding configuration test
 make test-integration    # integration tests only (Failsafe) — starts DevServices containers
 mvn verify               # both unit + integration, with JaCoCo coverage check
 ```
 
-- `make test-backend` / `mvn test`: unit tests via Surefire — Mockito-based, no Quarkus context, no containers
-- `make test-integration` / `mvn failsafe:integration-test failsafe:verify`: integration tests via Failsafe — `@QuarkusTest` with DevServices (Postgres/pgvector, Keycloak)
+- `make test-backend` and `mvn test` run Surefire. The embedding configuration test starts Quarkus and can require Docker.
+- `make test-integration` runs Failsafe with a temporary PostgreSQL database using pgvector. Dev Services and Testcontainers manage the lifecycle of the containers they start.
 - `mvn verify`: full run (unit + integration) with JaCoCo line coverage gate
 
 Coverage policy:

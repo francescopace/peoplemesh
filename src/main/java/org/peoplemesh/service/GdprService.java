@@ -17,6 +17,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -143,9 +145,10 @@ public class GdprService {
     public PrivacyDashboard getPrivacyDashboard(UUID userId) {
         MeshNode node = findPublishedUserNode(userId);
         Instant lastUpdate = node != null ? node.updatedAt : null;
-        boolean searchable = node != null && node.searchable;
         List<MeshNodeConsent> activeConsentList = findActiveConsents(userId);
         List<String> scopes = activeConsentList.stream().map(c -> c.scope).distinct().toList();
+        boolean searchable = node != null && node.searchable && node.embedding != null
+                && scopes.contains("professional_matching");
 
         return new PrivacyDashboard(lastUpdate, searchable,
                 activeConsentList.size(), scopes);
@@ -153,7 +156,10 @@ public class GdprService {
 
     @Transactional
     public int enforceRetention(int inactiveMonths) {
-        Instant threshold = Instant.now().minus(inactiveMonths * 30L, java.time.temporal.ChronoUnit.DAYS);
+        if (inactiveMonths < 1) {
+            throw new IllegalArgumentException("Retention must be at least one month");
+        }
+        Instant threshold = ZonedDateTime.now(ZoneOffset.UTC).minusMonths(inactiveMonths).toInstant();
         List<UUID> inactiveUsers = findInactiveUserIds(threshold);
         for (UUID userId : inactiveUsers) {
             deleteAllData(userId);

@@ -57,12 +57,16 @@ describe("search-query-mapper", () => {
           roles: ["Developer"],
           skillsTechnical: ["Java"],
           toolsAndTech: ["Docker"],
+          linkedinUrl: "https://www.linkedin.com/in/example",
+          skillLevels: { Java: 4 },
         },
         breakdown: { commonItems: ["Java"], geographyReason: "same_country", geographyScore: 1 },
       },
     ]);
     expect(adapted.results).toHaveLength(1);
     expect(adapted.results[0].resultType).toBe("profile");
+    expect(adapted.results[0].linkedinUrl).toBe("https://www.linkedin.com/in/example");
+    expect(adapted.results[0].skill_levels).toEqual({ Java: 4 });
     expect(adapted.results[0].breakdown.matchedMustHaveSkills).toEqual(["Java"]);
     expect(adapted.results[0].breakdown.geographyReason).toBe("same_country");
   });

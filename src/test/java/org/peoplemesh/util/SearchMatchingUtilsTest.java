@@ -17,6 +17,12 @@ class SearchMatchingUtilsTest {
     }
 
     @Test
+    void deduplicateTerms_keepsDifferentProgrammingLanguages() {
+        assertEquals(List.of("C", "C++", "C#"),
+                SearchMatchingUtils.deduplicateTerms(List.of("C", "C++", "C#", "c++")));
+    }
+
+    @Test
     void paginate_returnsRequestedSlice() {
         List<Integer> paged = SearchMatchingUtils.paginate(List.of(1, 2, 3, 4, 5), 2, 1, 20);
         assertEquals(List.of(2, 3), paged);

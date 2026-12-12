@@ -28,9 +28,9 @@ public class ClusteringRepository {
     @SuppressWarnings("unchecked")
     public List<PublishedEmbeddingRow> loadPublishedEmbeddings() {
         List<Object[]> rows = em.createNativeQuery(
-                        "SELECT id AS user_id, embedding::text AS embedding_text FROM mesh.mesh_node " +
-                                "WHERE node_type = 'USER' AND searchable = true AND embedding IS NOT NULL " +
-                                "ORDER BY updated_at DESC")
+                        "SELECT n.id AS user_id, n.embedding::text AS embedding_text " +
+                                MeshNodeSearchRepository.FROM_MATCHING_CANDIDATES +
+                                "AND n.node_type = 'USER' ORDER BY n.updated_at DESC")
                 .setMaxResults(MAX_EMBEDDINGS_PER_RUN)
                 .getResultList();
         List<PublishedEmbeddingRow> mapped = new java.util.ArrayList<>(rows.size());
@@ -49,7 +49,8 @@ public class ClusteringRepository {
                         "SELECT tags AS skills, " +
                                 "structured_data->'hobbies' AS hobbies, structured_data->'sports' AS sports, " +
                                 "structured_data->'causes' AS causes, country AS country " +
-                                "FROM mesh.mesh_node WHERE node_type = 'USER' AND id IN :ids")
+                                MeshNodeSearchRepository.FROM_MATCHING_CANDIDATES +
+                                "AND n.node_type = 'USER' AND n.id IN :ids")
                 .setParameter("ids", userIds)
                 .getResultList();
         List<ClusterTraitsRow> mapped = new java.util.ArrayList<>(rows.size());

@@ -256,7 +256,7 @@ jobs:
       - frontend-unit-tests
       - integration-tests
       - code-coverage
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -297,9 +297,6 @@ jobs:
             echo "Unsupported ref for Docker publish: ${GITHUB_REF}"
             exit 1
           fi
-          echo "repo=${image_repo}" >> "$GITHUB_OUTPUT"
-          echo "primary=${image_primary}" >> "$GITHUB_OUTPUT"
-          echo "secondary=${image_secondary}" >> "$GITHUB_OUTPUT"
           {
             echo "tags<<EOF"
             echo "${image_primary}"

@@ -67,7 +67,7 @@ export async function renderSearch(container) {
   let loadedResults = [];
   let currentOffset = 0;
   let hasMore = false;
-  let activeBackendMode = "prompt";
+  let latestRequest = 0;
   let hasSearched = false;
 
   function resetPagedState() {
@@ -88,10 +88,22 @@ export async function renderSearch(container) {
     );
   }
 
+  function fetchPage(mode, offset) {
+    return fetchSearchResultsPage(buildSearchPageRequest({
+      mode,
+      queryText: lastQueryText,
+      parsedQuery: lastParsedQuery,
+      activeTypeFilter,
+      country: countrySelect.value,
+      offset,
+    }));
+  }
+
   async function loadPagedResults(append) {
     if (append && !hasMore) return;
 
-    const mode = activeBackendMode;
+    const requestId = ++latestRequest;
+    const mode = lastParsedQuery ? "matches" : "prompt";
     if (append) {
       renderCurrentResults();
       const loadMoreBtn = resultsArea.querySelector(".search-load-more .btn");
@@ -106,25 +118,18 @@ export async function renderSearch(container) {
 
     try {
       const t0 = performance.now();
-      const request = buildSearchPageRequest({
-        mode,
-        queryText: lastQueryText,
-        parsedQuery: lastParsedQuery,
-        activeTypeFilter,
-        country: countrySelect.value,
-        offset: currentOffset,
-      });
-      const page = await fetchSearchResultsPage(request);
-      const pageResults = page.results || [];
-      if (!lastParsedQuery && page.parsedQuery) {
+      let page = await fetchPage(mode, currentOffset);
+      if (requestId !== latestRequest) return;
+      if (mode === "prompt" && page.parsedQuery) {
         lastParsedQuery = page.parsedQuery;
-        // After the first prompt parse, keep paginated requests on /matches
-        // so "load more" does not trigger another LLM parse.
-        activeBackendMode = "matches";
         const autoType = inferAutoTypeFromParsedQuery(lastParsedQuery);
         if (autoType && RESULT_TYPE_TABS.some((t) => t.id === autoType)) {
           activeTypeFilter = autoType;
           setActiveTypeFilter(activeTypeFilter);
+          // The prompt page mixes types. Start the filtered ranking at offset zero
+          // using the parsed query, even when the prompt page has no matching cards.
+          page = await fetchPage("matches", 0);
+          if (requestId !== latestRequest) return;
         }
       }
 
@@ -132,7 +137,7 @@ export async function renderSearch(container) {
       const mergedState = mergeSearchPageState({
         append,
         loadedResults,
-        pageResults,
+        pageResults: page.results || [],
         currentOffset,
       });
       loadedResults = mergedState.loadedResults;
@@ -149,6 +154,8 @@ export async function renderSearch(container) {
 
       toast(getSearchCompletionToastMessage({ append, mode, elapsedMs }), "info", 2200);
     } catch (err) {
+      if (requestId !== latestRequest) return;
+      if (lastParsedQuery) filterBar.style.display = "";
       resultsArea.innerHTML = "";
       if (err.status === 429) {
         resultsArea.appendChild(emptyState("Too many requests. Please wait a moment and try again."));
@@ -166,14 +173,12 @@ export async function renderSearch(container) {
     activeTypeFilter = tab.dataset.type;
     setActiveTypeFilter(activeTypeFilter);
     if (!hasSearched) return;
-    activeBackendMode = lastParsedQuery ? "matches" : "prompt";
     resetPagedState();
     loadPagedResults(false);
   });
 
   countrySelect.addEventListener("change", () => {
     if (!hasSearched) return;
-    activeBackendMode = lastParsedQuery ? "matches" : "prompt";
     resetPagedState();
     loadPagedResults(false);
   });
@@ -190,7 +195,6 @@ export async function renderSearch(container) {
     hasSearched = true;
     lastParsedQuery = null;
     activeTypeFilter = "";
-    activeBackendMode = "prompt";
     resetPagedState();
     setActiveTypeFilter(activeTypeFilter);
     countrySelect.value = "";

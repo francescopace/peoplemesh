@@ -12,7 +12,6 @@ import org.peoplemesh.util.EmbeddingTextBuilder;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -61,7 +60,7 @@ public class NodeEmbeddingMaintenanceService {
     ) {
         cleanupExpiredJobs();
         int normalizedBatchSize = normalizeBatchSize(batchSize);
-        List<UUID> nodeIds = findNodeIds(nodeType, onlyMissing);
+        List<UUID> nodeIds = nodeRepository.findNodeIds(nodeType, onlyMissing);
 
         MutableJobState job = new MutableJobState(
                 UUID.randomUUID(),
@@ -102,66 +101,37 @@ public class NodeEmbeddingMaintenanceService {
     }
 
     private void processBatch(List<UUID> batchIds, MutableJobState job) {
-        BatchData batchData = loadBatchData(batchIds);
-        if (batchData.missingCount > 0) {
-            // Missing nodes are no-op and count as successful processing.
-            job.recordProgress(batchData.missingCount, batchData.missingCount, 0);
-        }
-        if (batchData.items.isEmpty()) {
-            return;
-        }
-
-        List<String> texts = batchData.items.stream()
-                .map(BatchItem::text)
-                .toList();
-        List<float[]> embeddings = embeddingService.generateEmbeddings(texts);
-        if (embeddings.size() != batchData.items.size()) {
-            throw new IllegalStateException("Embedding batch size mismatch");
-        }
-
-        persistBatchEmbeddings(batchData.items, embeddings);
-        job.recordProgress(batchData.items.size(), batchData.items.size(), 0);
-    }
-
-    private BatchData loadBatchData(List<UUID> batchIds) {
-        // Keep this read in its own short transaction so long-running embedding
-        // generation does not pin a single transaction open for the whole job.
-        return QuarkusTransaction.requiringNew().call(() -> {
-            List<MeshNode> nodes = nodeRepository.findByIds(batchIds);
-            Map<UUID, MeshNode> byId = nodes.stream().collect(Collectors.toMap(n -> n.id, n -> n));
-
-            List<BatchItem> items = new ArrayList<>(batchIds.size());
-            int missing = 0;
-            for (UUID nodeId : batchIds) {
-                MeshNode node = byId.get(nodeId);
-                if (node == null) {
-                    missing++;
-                    continue;
-                }
-                items.add(new BatchItem(nodeId, EmbeddingTextBuilder.buildText(node)));
+        // Keep model inference outside both database transactions.
+        List<BatchItem> items = QuarkusTransaction.requiringNew().call(() ->
+                nodeRepository.findEmbeddingBatch(batchIds, job.onlyMissing, false).stream()
+                        .map(node -> new BatchItem(node.id, node.updatedAt, EmbeddingTextBuilder.buildText(node)))
+                        .toList());
+        if (!items.isEmpty()) {
+            List<float[]> embeddings = embeddingService.generateEmbeddings(items.stream().map(BatchItem::text).toList());
+            if (embeddings.size() != items.size()) {
+                throw new IllegalStateException("Embedding batch size mismatch");
             }
-            return new BatchData(items, missing);
-        });
+            persistBatchEmbeddings(items, embeddings, job.onlyMissing);
+        }
+        // Deleted or no longer eligible nodes are successful no-ops.
+        job.recordProgress(batchIds.size(), batchIds.size(), 0);
     }
 
-    private void persistBatchEmbeddings(List<BatchItem> items, List<float[]> embeddings) {
+    private void persistBatchEmbeddings(List<BatchItem> items, List<float[]> embeddings, boolean onlyMissing) {
         // Persist each batch in a fresh transaction for isolation and to avoid
         // keeping one large transaction across external embedding calls.
         QuarkusTransaction.requiringNew().run(() -> {
             List<UUID> ids = items.stream().map(BatchItem::nodeId).toList();
-            List<MeshNode> nodes = nodeRepository.findByIds(ids);
+            List<MeshNode> nodes = nodeRepository.findEmbeddingBatch(ids, onlyMissing, true);
             Map<UUID, MeshNode> byId = nodes.stream().collect(Collectors.toMap(n -> n.id, n -> n));
 
             for (int i = 0; i < items.size(); i++) {
                 BatchItem item = items.get(i);
                 MeshNode node = byId.get(item.nodeId);
-                if (node == null) {
+                if (node == null || !item.updatedAt.equals(node.updatedAt)) {
                     continue;
                 }
-                float[] embedding = embeddings.get(i);
-                node.embedding = embedding;
-                node.searchable = embedding != null;
-                nodeRepository.persist(node);
+                node.applyEmbedding(embeddings.get(i));
             }
         });
     }
@@ -221,25 +191,6 @@ public class NodeEmbeddingMaintenanceService {
         });
     }
 
-    List<UUID> findNodeIds(NodeType nodeType, boolean onlyMissing) {
-        return nodeRepository.findNodeIds(nodeType, onlyMissing);
-    }
-
-    void regenerateSingleNodeEmbedding(UUID nodeId) {
-        QuarkusTransaction.requiringNew().run(() -> {
-            Optional<MeshNode> nodeOpt = nodeRepository.findById(nodeId);
-            MeshNode node = nodeOpt.isPresent() ? nodeOpt.get() : null;
-            if (node == null) {
-                return;
-            }
-            String text = EmbeddingTextBuilder.buildText(node);
-            float[] embedding = embeddingService.generateEmbedding(text);
-            node.embedding = embedding;
-            node.searchable = embedding != null;
-            nodeRepository.persist(node);
-        });
-    }
-
     public record EmbeddingRegenerationJobStatus(
             String action,
             UUID jobId,
@@ -265,10 +216,7 @@ public class NodeEmbeddingMaintenanceService {
         FAILED
     }
 
-    private record BatchData(List<BatchItem> items, int missingCount) {
-    }
-
-    private record BatchItem(UUID nodeId, String text) {
+    private record BatchItem(UUID nodeId, Instant updatedAt, String text) {
     }
 
     private static final class MutableJobState {
